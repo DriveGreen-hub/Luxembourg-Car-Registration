@@ -322,6 +322,30 @@
     <div class="legend" id="powLegend"></div>
   </div>
 
+  <!-- ===== Chinese brands ===== -->
+  <div class="grid g-2b" style="margin-bottom:16px">
+    <div class="panel">
+      <div class="ph"><h3 id="chinaTitle">Chinese brands · market share over time</h3><div class="meta" id="chinaMeta"></div></div>
+      <div id="chinaChart"></div>
+      <div class="legend">
+        <span><i style="background:#e5484d"></i>Chinese-brand share %</span>
+        <span><i style="background:var(--accent2)"></i>3-month average</span>
+        <span class="cmp-hint">Chinese marques only (BYD, MG, XPeng, NIO, Zeekr, Leapmotor, Chery/Omoda/Jaecoo, GWM, Lynk &amp; Co, Maxus, Denza…); excludes Volvo/Polestar/Smart/Lotus</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="ph"><h3>Top Chinese brands</h3><div class="meta" id="chinaRankMeta"></div></div>
+      <div id="chinaRank"></div>
+    </div>
+  </div>
+
+  <!-- ===== Chinese brands by marque (stacked) ===== -->
+  <div class="panel" style="margin-bottom:16px">
+    <div class="ph"><h3 id="chinaStackTitle">Chinese brands by marque over time</h3><div class="meta" id="chinaStackMeta"></div></div>
+    <div id="chinaStackChart"></div>
+    <div class="legend" id="chinaStackLegend"></div>
+  </div>
+
   <!-- ===== seasonality + movers ===== -->
   <div class="grid g-2b" style="margin-bottom:16px">
     <div class="panel">
@@ -408,12 +432,20 @@
 <script>
 /* ============================ data load ============================ */
 const DT_COLORS = {BEV:'--bev',PHEV:'--phev',HEV:'--hev',Petrol:'--petrol',Diesel:'--diesel',Other:'--other'};
+// Chinese marques (exact brand strings as stored in the data — exact match avoids
+// false hits like "Mercedes-Amg"). "Marques only": excludes Volvo/Polestar/Smart/Lotus.
+const CHINA_COLOR='#e5484d';
+const CHINESE_BRANDS = new Set(['Byd','Mg','Xpeng','Nio','Zeekr','Leapmotor','Gwm','Great Wall','Ora',
+  'Chery','Omoda','Jaecoo','Chery, Omoda','Lynk & Co','Lynk&Co','Maxus','Denza','Dfsk','Seres',
+  'Dongfeng','Baic','Jac','Geely','Forthing','Chongqing Changan','Hongqi','Voyah','Aiways','Wey',
+  'Skywell','Avatr','Xiaomi','Jetour','Hiphi','Jmev','Nami','Jiyue']);
+function isChinese(bi){return CHINESE_BRANDS.has(DATA.dims.brands[bi]);}
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const fmt = n => n.toLocaleString('en-US');
 const $ = s => document.querySelector(s);
 
 let DATA=null;
-const BUILD='2026-10-03a';   // bump on each frontend change so the live version is verifiable
+const BUILD='2026-12-06b';   // bump on each frontend change so the live version is verifiable
 
 async function boot(){
   try{
@@ -666,6 +698,8 @@ function render(){
   drawImports(period);
   drawTable(rows,period);
   drawPowertrain(period);
+  drawChinese(period);
+  drawChineseStack(period);
   drawForecast();
   drawFreshness();
   drawSeasonality(rowsSel);
@@ -710,7 +744,7 @@ function drawKPIs(rows){
   const ytdPrev = totalFor(rows,ytdMonths.map(m=>(parseInt(m.slice(0,4))-1)+m.slice(4)).filter(m=>M.includes(m)));
   // BEV share — aggregated over the SELECTED PERIOD (month / YTD / rolling-12 / all),
   // volume-weighted (total BEV ÷ total registrations in the period).
-  const perMonths=monthsInPeriod();
+  const perMonths=monthsInPeriod(), perMonthsSet=new Set(perMonths);
   const perShort={month:labelMonth(ST.month),ytd:`YTD ${ST.month.slice(0,4)}`,r12:'last 12 mo',all:'all-time'}[ST.period];
   const bevRows=DATA.rows.filter(r=>segMatch(r[1])&&opMatch(r[2])&&(ST.brand===''||DATA.dims.brands[r[3]]===ST.brand)&&(ST.model===''||r[4]===Number(ST.model))&&DATA.dims.drivetrains[r[5]]==='BEV');
   const bevTot=totalFor(bevRows,perMonths);
@@ -722,6 +756,13 @@ function drawKPIs(rows){
   // avg CO2 (g/km) for focus month over current selection (weighted)
   let cSum=0,cN=0;
   for(const r of rows){if(DATA.dims.months[r[0]]===ST.month){cSum+=(r[7]||0);cN+=(r[8]||0);}}
+  // Chinese-brand share over the selected period (whole segment+op, ignores brand/model focus)
+  let chCn=0, chTot=0;
+  for(const r of DATA.rows){if(!segMatch(r[1])||!opMatch(r[2]))continue;
+    if(!perMonthsSet.has(DATA.dims.months[r[0]]))continue;
+    chTot+=r[6]; if(isChinese(r[3]))chCn+=r[6];}
+  const chShare=chTot?chCn/chTot*100:0;
+
   const avgCO2=cN?cSum/cN:0;
   // year-ago avg for the delta
   let cSumY=0,cNY=0;
@@ -735,6 +776,7 @@ function drawKPIs(rows){
     card('Year-on-year',deltaHTML(pct(monthTot,yoyTot)).replace(/<\/?span[^>]*>/g,m=>m),`${yoyM?labelMonth(yoyM):'—'}: ${fmt(yoyTot)}`,true),
     card(`YTD ${ST.month.slice(0,4)}`,fmt(ytd),`YoY ${deltaHTML(pct(ytd,ytdPrev))}`),
     card('BEV share',bevShare.toFixed(1)+'%',`${fmt(bevTot)} of ${fmt(allDtTot)} · ${perShort}`),
+    card('Chinese share',`<span style="color:#e5484d">${chShare.toFixed(1)}%</span>`,`${fmt(chCn)} of ${fmt(chTot)} · ${perShort}`),
     card('Avg CO₂',Math.round(avgCO2)+'<span style="font-size:14px;color:var(--mut)"> g/km</span>',co2sub),
   ].join('');
 }
@@ -1161,6 +1203,116 @@ function drawPowertrain(period){
 }
 
 /* ---------- year-over-year seasonality (line per year, Jan..Dec) ---------- */
+/* ---------- Chinese brands by marque over time (stacked absolute units) ---------- */
+const CHINA_PALETTE=['#e5484d','#ffb347','#5ad1c8','#6c8cff','#ff6b9d','#7bd88f','#c08cff','#f2d24b','#4aa9e0','#8a93a8'];
+function drawChineseStack(period){
+  const D=DATA.dims, M=D.months, i0=winStart(), span=Math.max(1,M.length-1-i0);
+  // totals per Chinese brand over the whole history (to pick the top marques)
+  const totByBrand={};
+  for(const r of DATA.rows){if(!segMatch(r[1])||!opMatch(r[2])||!isChinese(r[3]))continue;
+    totByBrand[r[3]]=(totByBrand[r[3]]||0)+r[6];}
+  const ranked=Object.keys(totByBrand).map(Number).sort((a,b)=>totByBrand[b]-totByBrand[a]);
+  if(!ranked.length){$('#chinaStackChart').innerHTML='<p style="color:var(--dim);font-family:var(--mono);font-size:12px;padding:10px">No Chinese-brand registrations for this selection.</p>';$('#chinaStackLegend').innerHTML='';$('#chinaStackMeta').textContent='';return;}
+  const TOPN=8, topIds=ranked.slice(0,TOPN), hasOther=ranked.length>TOPN;
+  // series: one row per brand (+ Other), each an array of monthly units
+  const series=topIds.map((bi,k)=>({name:D.brands[bi],color:CHINA_PALETTE[k%CHINA_PALETTE.length],vals:M.map(()=>0)}));
+  let other=null;
+  if(hasOther){other={name:'Other Chinese',color:CHINA_PALETTE[TOPN%CHINA_PALETTE.length],vals:M.map(()=>0)};}
+  const idxOf={}; topIds.forEach((bi,k)=>idxOf[bi]=k);
+  for(const r of DATA.rows){if(!segMatch(r[1])||!opMatch(r[2])||!isChinese(r[3]))continue;
+    if(r[3] in idxOf)series[idxOf[r[3]]].vals[r[0]]+=r[6];
+    else if(other)other.vals[r[0]]+=r[6];}
+  const allSeries=other?series.concat([other]):series;
+  const totals=M.map((_,i)=>allSeries.reduce((s,ss)=>s+ss.vals[i],0));
+  const W=920,H=300,PL=44,PR=14,PT=14,PB=26, iw=W-PL-PR, ih=H-PT-PB;
+  const ymax=Math.max(1,...totals.slice(i0))*1.08;
+  const x=i=>PL+(M.length<=1?iw/2:(i-i0)/span*iw), y=v=>PT+ih-(v/ymax)*ih;
+  let svg=`<svg viewBox="0 0 ${W} ${H}">`;
+  for(let g=0;g<=4;g++){const gy=PT+ih-(g/4)*ih;
+    svg+=`<line class="gridline" x1="${PL}" y1="${gy}" x2="${W-PR}" y2="${gy}"/>`;
+    svg+=`<text class="axis" x="${PL-7}" y="${gy+3}" text-anchor="end">${fmt(Math.round(ymax*g/4))}</text>`;}
+  // stack (bottom→top in ranked order, biggest at the base)
+  const base={};for(let i=i0;i<M.length;i++)base[i]=PT+ih;
+  allSeries.forEach(ss=>{let top=[],bot=[];
+    for(let i=i0;i<M.length;i++){const prevTop=base[i];const newTop=prevTop-(ss.vals[i]/ymax)*ih;
+      top.push([x(i),newTop]);bot.push([x(i),prevTop]);base[i]=newTop;}
+    const d=top.map((p,k)=>`${k?'L':'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
+      +' '+bot.reverse().map(p=>`L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')+'Z';
+    svg+=`<path d="${d}" fill="${ss.color}" fill-opacity="0.85"/>`;});
+  // period highlight
+  const xs=x(Math.max(i0,M.indexOf(period[0]))),xe=x(M.indexOf(period[period.length-1]));
+  svg+=`<rect x="${xs-3}" y="${PT}" width="${Math.max(6,xe-xs)+6}" height="${ih}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-dasharray="3 3" stroke-width="1.1" rx="4"/>`;
+  let ly=null;M.forEach((m,i)=>{if(i<i0)return;const yy=m.slice(0,4);if(yy!==ly){ly=yy;
+    svg+=`<text class="axis" x="${x(i)}" y="${H-8}" text-anchor="middle">${yy}</text>`;}});
+  M.forEach((m,i)=>{if(i<i0)return;const hw=iw/span;if(!totals[i])return;
+    const body=allSeries.slice().reverse().filter(ss=>ss.vals[i]).map(ss=>`<span style="color:${ss.color}">${esc(ss.name)}</span> ${fmt(ss.vals[i])}`).join('<br>');
+    const id=TIPS.push(`<b>${labelMonth(m)}</b> · ${fmt(totals[i])} Chinese<br>${body}`)-1;
+    svg+=`<rect x="${x(i)-hw/2}" y="${PT}" width="${hw}" height="${ih}" fill="transparent" onmousemove="tipAt(event,${id})" onmouseleave="hideTip()"/>`;});
+  svg+='</svg>';
+  $('#chinaStackChart').innerHTML=svg;
+  $('#chinaStackLegend').innerHTML=allSeries.map(ss=>`<span><i style="background:${ss.color}"></i>${esc(ss.name)}</span>`).join('');
+  const segL={car:'passenger cars',van:'vans',bus:'buses',hdv:'HDV',all:'all vehicles'}[ST.seg];
+  $('#chinaStackTitle').textContent=`Chinese brands by marque over time · ${segL}`;
+  $('#chinaStackMeta').textContent='monthly registrations · stacked by marque';
+}
+
+/* ---------- Chinese brands: share over time + top-brand ranking ---------- */
+function drawChinese(period){
+  const D=DATA.dims, M=D.months;
+  const ch=M.map(()=>0), tot=M.map(()=>0);
+  for(const r of DATA.rows){if(!segMatch(r[1])||!opMatch(r[2]))continue;
+    tot[r[0]]+=r[6]; if(isChinese(r[3]))ch[r[0]]+=r[6];}
+  const share=M.map((_,i)=>tot[i]>0?ch[i]/tot[i]*100:null);
+  const avg=share.map((v,i)=>{let s=0,n=0;for(let j=i-2;j<=i;j++)if(j>=0&&share[j]!=null){s+=share[j];n++;}return n?s/n:null;});
+  const i0=winStart(), span=Math.max(1,M.length-1-i0);
+  const W=920,H=240,PL=40,PR=14,PT=14,PB=26, iw=W-PL-PR, ih=H-PT-PB;
+  const vals=share.slice(i0).filter(v=>v!=null);
+  const ymax=Math.max(4,...vals)*1.18;
+  const n=M.length, x=i=>PL+(n<=1?iw/2:(i-i0)/span*iw), y=v=>PT+ih-(v/ymax)*ih;
+  const C='#e5484d', avgC=css('--accent2');
+  let svg=`<svg viewBox="0 0 ${W} ${H}">`;
+  for(let g=0;g<=4;g++){const gy=PT+ih-(g/4)*ih;
+    svg+=`<line class="gridline" x1="${PL}" y1="${gy}" x2="${W-PR}" y2="${gy}"/>`;
+    svg+=`<text class="axis" x="${PL-7}" y="${gy+3}" text-anchor="end">${(ymax*g/4).toFixed(0)}%</text>`;}
+  if(period&&period.length){const xs=x(Math.max(i0,M.indexOf(period[0]))),xe=x(M.indexOf(period[period.length-1]));
+    svg+=`<rect x="${xs-3}" y="${PT}" width="${Math.max(6,xe-xs)+6}" height="${ih}" fill="${C}" fill-opacity=".05" stroke="${avgC}" stroke-dasharray="3 3" stroke-width="1.1" rx="4"/>`;}
+  const path=series=>{let d='',st=false;series.forEach((v,i)=>{if(i<i0||v==null){st=false;return;}d+=(st?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1)+' ';st=true;});return d;};
+  let area='',rs=null;
+  share.forEach((v,i)=>{if(i<i0||v==null){if(rs!=null){area+=`M${x(rs)},${PT+ih} `;for(let j=rs;j<i;j++)area+=`L${x(j)},${y(share[j])} `;area+=`L${x(i-1)},${PT+ih} Z `;rs=null;}}else if(rs==null)rs=i;});
+  if(rs!=null){area+=`M${x(rs)},${PT+ih} `;for(let j=rs;j<n;j++)if(share[j]!=null)area+=`L${x(j)},${y(share[j])} `;area+=`L${x(n-1)},${PT+ih} Z`;}
+  svg+=`<path d="${area}" fill="${C}" fill-opacity=".12"/>`;
+  svg+=`<path d="${path(avg)}" fill="none" stroke="${avgC}" stroke-width="3" stroke-opacity=".8" stroke-linejoin="round"/>`;
+  svg+=`<path d="${path(share)}" fill="none" stroke="${C}" stroke-width="2"/>`;
+  share.forEach((v,i)=>{if(i<i0||v==null)return;
+    svg+=`<circle cx="${x(i)}" cy="${y(v)}" r="2.2" fill="${C}"/>`;
+    const hw=iw/span;
+    svg+=`<rect x="${x(i)-hw/2}" y="${PT}" width="${hw}" height="${ih}" fill="transparent" onmousemove="showTip(event,'<b>${labelMonth(M[i])}</b> · ${v.toFixed(1)}% Chinese<br>${fmt(ch[i])} of ${fmt(tot[i])}')" onmouseleave="hideTip()"/>`;});
+  let ly=null;M.forEach((m,i)=>{if(i<i0)return;const yy=m.slice(0,4);if(yy!==ly){ly=yy;svg+=`<text class="axis" x="${x(i)}" y="${H-8}" text-anchor="middle">${yy}</text>`;}});
+  svg+='</svg>';
+  $('#chinaChart').innerHTML=svg;
+  // period aggregates + ranking
+  const PS=new Set(period); let pc=0,pt=0; const byBrand={};
+  for(const r of DATA.rows){if(!segMatch(r[1])||!opMatch(r[2])||!PS.has(M[r[0]]))continue;
+    pt+=r[6]; if(isChinese(r[3])){pc+=r[6]; byBrand[D.brands[r[3]]]=(byBrand[D.brands[r[3]]]||0)+r[6];}}
+  const perL={month:labelMonth(ST.month),ytd:`YTD ${ST.month.slice(0,4)}`,r12:'last 12 mo',all:'all-time'}[ST.period];
+  const segL={car:'passenger cars',van:'vans',bus:'buses',hdv:'HDV',all:'all vehicles'}[ST.seg];
+  $('#chinaMeta').textContent=`${perL}: ${pt?(pc/pt*100).toFixed(1):'0'}% · ${fmt(pc)} of ${fmt(pt)} ${segL}`;
+  $('#chinaTitle').textContent=`Chinese brands · market share over time · ${segL}`;
+  // ranking list
+  const rows=Object.entries(byBrand).map(([b,v])=>({b,v,sh:pt?v/pt*100:0})).sort((a,b)=>b.v-a.v).slice(0,10);
+  $('#chinaRankMeta').textContent=`${perL} · ${rows.length} brands`;
+  if(!rows.length){$('#chinaRank').innerHTML='<p style="color:var(--dim);font-family:var(--mono);font-size:12px;padding:8px">No Chinese-brand registrations in this period.</p>';return;}
+  const mx=Math.max(...rows.map(r=>r.v));
+  let h='<thead><tr><th>Brand</th><th>Units</th><th>Share</th></tr></thead><tbody>';
+  for(const r of rows){const bar=(r.v/mx*100).toFixed(0);
+    h+=`<tr><td>${esc(r.b)}</td>`+
+       `<td><span style="display:inline-flex;align-items:center;gap:8px;justify-content:flex-end">`+
+       `<span style="height:6px;width:${bar}px;max-width:120px;background:#e5484d;border-radius:3px;display:inline-block"></span>`+
+       `${fmt(r.v)}</span></td><td>${r.sh.toFixed(1)}%</td></tr>`;}
+  h+='</tbody>';
+  $('#chinaRank').innerHTML='<table>'+h+'</table>';
+}
+
 function drawSeasonality(rows){
   const D=DATA.dims, M=D.months;
   // monthly totals of the current selection, grouped by year → 12 values each
